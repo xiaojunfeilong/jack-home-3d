@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#2a2420">
+<link rel="icon" href="data:,">
+<title>我的户型 3D · 美式复古 v3</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#2b2a28;font:14px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:linear-gradient(#000a,#0000);pointer-events:none}
+#top h1{margin:0;font-size:16px;font-weight:600}#top p{margin:2px 0 0;font-size:12px;opacity:.8}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);display:flex;gap:6px;overflow-x:auto;background:linear-gradient(#0000,#000b);scrollbar-width:none}
+#bar::-webkit-scrollbar{display:none}
+#bar button{flex:0 0 auto;border:0;border-radius:18px;padding:8px 14px;background:#ffffffd9;color:#333;font-size:14px}
+#bar button.on{background:#c79a5b;color:#fff}
+#load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#2b2a28;z-index:9;gap:10px}
+#pb{width:60%;max-width:320px;height:6px;border-radius:3px;background:#555;overflow:hidden}#pb i{display:block;height:100%;width:0;background:#c79a5b}
+#back{position:fixed;right:10px;top:calc(env(safe-area-inset-top) + 10px);border:0;border-radius:16px;padding:6px 12px;background:#ffffffd9;color:#333;font-size:13px;text-decoration:none}
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top"><h1>我的户型 · 美式复古 v3</h1><p>单指旋转 · 双指缩放/平移 · 点下方按钮切换房间</p></div>
+<a id="back" href="../index.html">全部方案</a>
+<div id="bar"></div>
+<div id="load"><div>正在加载 3D 模型…</div><div id="pb"><i></i></div><div id="pt" style="font-size:12px;opacity:.7">约 20 MB</div></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
+import { DRACOLoader } from './vendor/loaders/DRACOLoader.js';
+import { RGBELoader } from './vendor/loaders/RGBELoader.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdfe6ea);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 200);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.08; controls.screenSpacePanning = true;
+controls.minDistance = 0.3; controls.maxDistance = 40; controls.rotateSpeed = 0.6;
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+
+// 环境：HDRI 提供柔和日光与反射 + 半球光补暗部
+const pmrem = new THREE.PMREMGenerator(renderer);
+new RGBELoader().load('env.hdr', t => {
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = pmrem.fromEquirectangular(t).texture; t.dispose(); need = true;
+});
+scene.add(new THREE.HemisphereLight(0xfff4e6, 0xd8cfc4, 0.8));
+const sun = new THREE.DirectionalLight(0xfff1dc, 1.2); sun.position.set(-8, 14, 6); scene.add(sun);
+const amb = new THREE.AmbientLight(0xfff3e3, 0.35); scene.add(amb);
+
+const draco = new DRACOLoader(); draco.setDecoderPath('./vendor/draco/');
+const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+const pb = document.querySelector('#pb i'), pt = document.getElementById('pt');
+let need = true;
+const NAMES = { '书签1_整套鸟瞰':'全屋鸟瞰','书签2_客厅全景':'客厅全景','书签3_餐厅望客厅':'餐厅','书签4_主卧高角':'主卧全景','书签5_玄关望过厅':'玄关',
+  living_A:'客厅·沙发',living_B:'客厅·电视墙',dining_B:'餐厅·餐桌',kitchen_A:'厨房',master_A:'主卧·床',master_B:'主卧·衣柜',
+  bed2_A:'次卧',rbed_A:'书房/小卧',mbath_A:'主卫',pbath_A:'公卫',sbal_A:'南阳台',nbal_A:'北阳台',entry_A:'玄关·鞋柜' };
+
+Promise.all([
+  fetch('cams.json').then(r => r.json()),
+  new Promise((ok, bad) => loader.load('jack-home-v3-american-retro.glb', ok, e => {
+    if (e.total) { pb.style.width = (100 * e.loaded / e.total) + '%'; pt.textContent = (e.loaded / 1048576).toFixed(1) + ' / ' + (e.total / 1048576).toFixed(1) + ' MB'; }
+  }, bad))
+]).then(([cams, g]) => {
+  g.scene.traverse(o => {
+    if (o.isMesh) {
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      ms.forEach(m => { if (m.transparent && m.opacity < 0.6) m.depthWrite = false; m.envMapIntensity = 0.9; });
+    }
+  });
+  scene.add(g.scene);
+  // 天花板朝下，网页里没有室内反弹光：给一点自发光，避免发灰发绿
+  g.scene.traverse(o => { if (o.isMesh && /^Ceiling$/.test(o.name + '') || (o.parent && o.parent.name === 'Ceiling' && o.isMesh)) {
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    ms.forEach(m => { if (m.color && !(m.emissiveIntensity > 1)) { m.emissive = m.color.clone().multiplyScalar(0.55); m.envMapIntensity = 0.3; } }); } });
+  // 屋顶/天花板遮挡鸟瞰：记下天花板对象，鸟瞰时隐藏
+  const ceil = []; g.scene.traverse(o => { if (o.isMesh && /ceil|天花|吊顶|Cove|cove/i.test(o.name + (o.parent ? o.parent.name : ''))) ceil.push(o); });
+  const bar = document.getElementById('bar');
+  const order = Object.keys(NAMES).filter(k => cams[k]);
+  let first = null;
+  for (const k of order) {
+    const b = document.createElement('button'); b.textContent = NAMES[k];
+    b.onclick = () => go(k, b); bar.appendChild(b); if (!first) first = [k, b];
+  }
+  function go(k, b) {
+    const c = cams[k]; const aerial = k.startsWith('书签1');
+    ceil.forEach(o => o.visible = !aerial);
+    curFov = c.fov; fitFov();
+    camera.position.set(...c.pos); controls.target.set(...c.tgt); controls.update();
+    bar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); need = true;
+  }
+  go(...first);
+  document.getElementById('load').remove();
+  window.__ready = true;
+}).catch(e => { pt.textContent = '加载失败：' + e.message; console.error(e); });
+
+controls.addEventListener('change', () => need = true);
+let curFov = 50;
+// 竖屏手机：保持机位原本的水平视野（按 16:9 拍的），避免进门就贴脸
+function fitFov() { const a = camera.aspect, h = 2 * Math.atan(Math.tan(curFov * Math.PI / 360) * 16 / 9);
+  let v = a < 16 / 9 ? 2 * Math.atan(Math.tan(h / 2) / a) * 180 / Math.PI : curFov; camera.fov = Math.min(100, Math.max(40, v)); camera.updateProjectionMatrix(); need = true; }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; fitFov(); }
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => { if (controls.update() || need) { renderer.render(scene, camera); need = false; } });
+</script>
+</body>
+</html>
